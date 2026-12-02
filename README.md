@@ -4,6 +4,12 @@ Near Commerce is a modular, AI-assisted local commerce platform that helps peopl
 
 > Near Commerce is focused on discovery and in-person shopping. It does not process in-app payments, digital checkout, or order fulfillment.
 
+## Product Showcase
+
+<video src="./docs/media/NearCommerce-showcase-1080p.mp4" poster="./docs/media/poster.jpg" controls width="100%"></video>
+
+> [Watch / Download 1080p Showcase Video](./docs/media/NearCommerce-showcase-1080p.mp4)
+
 ## Live Deployments & Applications
 
 | App | Live URL | Platform / Host | Audience |
