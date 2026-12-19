@@ -1,6 +1,6 @@
 # Privacy Policy for Near Commerce
 
-**Last updated:** November 22, 2026
+**Last updated:** December 19, 2026
 
 Near Commerce ("we", "our", or "us") provides a local commerce platform connecting shoppers with nearby physical stores. This Privacy Policy explains how we collect, use, and protect your information when you use our web portal and mobile application.
 
