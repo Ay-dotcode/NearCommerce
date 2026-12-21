@@ -8,6 +8,7 @@ Near Commerce is a modular, AI-assisted local commerce platform that helps peopl
 https://github.com/user-attachments/assets/98a3f6f7-65b0-4895-b472-5fa5368f8828
 
 
+
 ## Live Deployments & Applications
 
 | App | Live URL | Platform / Host | Audience |
