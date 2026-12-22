@@ -1,0 +1,473 @@
+name: Weekly Health Check
+
+# Runs every Monday morning (06:00 UTC) and on manual trigger from the Actions tab.
+# Verifies:
+#   1. Codebase health: frozen-lockfile install, TypeScript check across all 8 packages, ESLint,
+#      Prettier, full production builds (packages + backend + web + admin), mobile Android Metro/Hermes
+#      bundle export, Expo Doctor & pnpm security audit advisories, DB migrations, full test suite,
+#      and a backend server boot + /health/ready + graceful shutdown smoke test.
+#   2. Live deployed services (when DEPLOY_ENABLED == 'true', API_URL is configured, or manually
+#      requested): wakes and checks the live API (/health and /health/ready including Postgres & Redis),
+#      Store Owner Portal, Admin Console, and the latest GitHub Release Android APK feed.
+#   3. Alerting: opens or updates a `weekly-health-check` GitHub Issue on failure, and automatically
+#      comments and closes it once a subsequent run passes.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      check_live_services:
+        description: "Also verify live deployed services (API, web portal, admin console, GitHub Release APK)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: weekly-health-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  codebase-health:
+    name: Codebase, Build, Tests & Runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: nc
+          POSTGRES_PASSWORD: nc_pass
+          POSTGRES_DB: nearcommerce
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U nc -d nearcommerce"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://nc:nc_pass@localhost:5432/nearcommerce
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: weekly-health-access-secret
+      JWT_REFRESH_SECRET: weekly-health-refresh-secret
+      FRONTEND_URL: http://localhost:3001
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check every package
+        run: pnpm lint
+
+      - name: Lint (ESLint, zero warnings)
+        run: pnpm lint:eslint
+
+      - name: Check formatting (Prettier)
+        run: pnpm format:check
+
+      - name: Build all packages, backend, and web portals
+        env:
+          VITE_API_URL: ${{ vars.API_URL || 'http://localhost:3000' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+        run: |
+          pnpm build
+          for artifact in \
+            apps/backend/dist/index.js \
+            apps/web/dist/index.html \
+            apps/admin/dist/index.html; do
+            if [ ! -s "$artifact" ]; then
+              echo "::error::Expected build artifact missing or empty: $artifact"
+              exit 1
+            fi
+          done
+
+      - name: Verify mobile Android bundle export (Metro + Hermes)
+        working-directory: apps/mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_PUBLIC_API_URL: ${{ vars.API_URL || 'http://localhost:3000' }}
+        run: |
+          npx expo export --platform android --output-dir expo-export
+          if [ ! -s "expo-export/metadata.json" ]; then
+            echo "::error::Mobile bundle export did not produce expo-export/metadata.json"
+            exit 1
+          fi
+          BUNDLE_COUNT=$(find expo-export/_expo/static/js/android -type f \( -name '*.hbc' -o -name '*.js' \) | wc -l)
+          if [ "$BUNDLE_COUNT" -lt 1 ]; then
+            echo "::error::Mobile bundle export produced no Android JS/Hermes bundle"
+            exit 1
+          fi
+          rm -rf expo-export
+
+      - name: Run Expo Doctor (advisory)
+        working-directory: apps/mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: |
+          {
+            echo "### Mobile Expo Doctor"
+            if npx expo-doctor > /tmp/expo-doctor.txt 2>&1; then
+              echo "- Status: Passed"
+            else
+              echo "- Status: Reported advisory warnings (non-blocking)"
+              echo ""
+              echo '```text'
+              tail -n 40 /tmp/expo-doctor.txt
+              echo '```'
+            fi
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/expo-doctor.txt
+
+      - name: Audit production dependencies (advisory)
+        run: |
+          {
+            echo "### Production Dependency Security Audit"
+            if pnpm audit --prod --audit-level=high > /tmp/pnpm-audit.txt 2>&1; then
+              echo "- Status: No high or critical vulnerabilities found"
+            else
+              echo "- Status: High/critical advisories reported (review output below)"
+              echo ""
+              echo '```text'
+              tail -n 60 /tmp/pnpm-audit.txt
+              echo '```'
+            fi
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/pnpm-audit.txt
+
+      - name: Run database migrations
+        run: pnpm --filter @nearcommerce/backend db:migrate
+
+      - name: Run full test suite
+        run: pnpm test
+        timeout-minutes: 15
+
+      - name: Smoke-test backend boot, /health/ready, and graceful shutdown
+        working-directory: apps/backend
+        env:
+          NODE_ENV: production
+          PORT: "3100"
+        run: |
+          ./node_modules/.bin/tsx src/index.ts > /tmp/backend-smoke.log 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            if kill -0 "$SERVER_PID" 2>/dev/null; then
+              kill -TERM "$SERVER_PID" 2>/dev/null || true
+              wait "$SERVER_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+
+          READY=false
+          for i in $(seq 1 30); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "::error::Backend server exited unexpectedly during startup"
+              cat /tmp/backend-smoke.log
+              exit 1
+            fi
+            if curl --silent --fail http://localhost:3100/health > /tmp/health-live.json 2>/dev/null; then
+              READY=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "::error::Backend server did not answer /health within 30s"
+            cat /tmp/backend-smoke.log
+            exit 1
+          fi
+
+          jq -e '.status == "ok"' /tmp/health-live.json > /dev/null
+
+          curl --silent --show-error --fail http://localhost:3100/health/ready > /tmp/health-ready.json
+          cat /tmp/health-ready.json
+          jq -e '.status == "ok" and .checks.database == "up" and .checks.redis == "up"' /tmp/health-ready.json > /dev/null
+
+          kill -TERM "$SERVER_PID"
+          wait "$SERVER_PID"
+          echo "Backend booted, answered /health and /health/ready, and shut down cleanly."
+
+  live-services-health:
+    name: Live Deployed Services
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.check_live_services) ||
+      (github.event_name != 'workflow_dispatch' && (vars.DEPLOY_ENABLED == 'true' || vars.API_URL != ''))
+    env:
+      RAW_API_URL: ${{ vars.API_URL || 'https://nearcommerce-api.onrender.com' }}
+      RAW_WEB_URL: ${{ vars.WEB_URL }}
+      RAW_ADMIN_URL: ${{ vars.ADMIN_URL }}
+      WEB_PROJECT: ${{ vars.CLOUDFLARE_PROJECT_WEB || 'nearcommerce-owner' }}
+      ADMIN_PROJECT: ${{ vars.CLOUDFLARE_PROJECT_ADMIN || 'nearcommerce-admin' }}
+      APP_DOWNLOAD_URL: ${{ vars.APP_DOWNLOAD_URL }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check live Backend API (/health and /health/ready)
+        run: |
+          API_BASE="${RAW_API_URL%/}"
+          echo "Checking live API at $API_BASE ..."
+
+          # Render free web services sleep after 15m idle and can take ~60-90s to wake.
+          WOKE=false
+          for attempt in $(seq 1 10); do
+            if curl --silent --show-error --fail --location --max-time 15 \
+              "$API_BASE/health" -o /tmp/live-health.json; then
+              if jq -e '.status == "ok"' /tmp/live-health.json > /dev/null 2>&1; then
+                WOKE=true
+                echo "API /health responded ok on attempt $attempt."
+                break
+              fi
+            fi
+            echo "Attempt $attempt/10: waiting 10s for API cold-start wake-up..."
+            sleep 10
+          done
+
+          if [ "$WOKE" != "true" ]; then
+            echo "::error::Live API liveness check failed at $API_BASE/health"
+            exit 1
+          fi
+
+          # Neon Postgres free tier pauses after 5m idle; retry /health/ready so the first
+          # connection can wake the database before checking readiness.
+          DB_READY=false
+          for attempt in $(seq 1 6); do
+            HTTP_CODE=$(curl --silent --location --max-time 15 \
+              -o /tmp/live-ready.json -w "%{http_code}" "$API_BASE/health/ready" || echo "000")
+            if [ "$HTTP_CODE" = "200" ] && \
+              jq -e '.status == "ok" and .checks.database == "up" and .checks.redis == "up"' /tmp/live-ready.json > /dev/null 2>&1; then
+              DB_READY=true
+              echo "API /health/ready responded 200 (database=up, redis=up) on attempt $attempt."
+              break
+            fi
+            echo "Attempt $attempt/6: /health/ready returned HTTP $HTTP_CODE ($(cat /tmp/live-ready.json 2>/dev/null || true)); retrying in 6s..."
+            sleep 6
+          done
+
+          if [ "$DB_READY" != "true" ]; then
+            echo "::error::Live API readiness check failed at $API_BASE/health/ready"
+            cat /tmp/live-ready.json 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "- **Backend API** (\`$API_BASE\`): Healthy (Database: \`up\`, Redis: \`up\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check live Store Owner Portal and Admin Console
+        run: |
+          WEB_URL="${RAW_WEB_URL:-https://${WEB_PROJECT}.pages.dev}"
+          ADMIN_URL="${RAW_ADMIN_URL:-https://${ADMIN_PROJECT}.pages.dev}"
+
+          check_portal() {
+            local label="$1"
+            local url="${2%/}"
+            local ok=false
+            for attempt in $(seq 1 3); do
+              if curl --silent --show-error --fail --location --max-time 20 "$url" -o /tmp/portal.html; then
+                if grep -q 'id="root"' /tmp/portal.html; then
+                  ok=true
+                  break
+                fi
+              fi
+              sleep 5
+            done
+            if [ "$ok" != "true" ]; then
+              echo "::error::$label check failed or missing root mount element at $url"
+              exit 1
+            fi
+            echo "$label ($url) is reachable and serving the SPA shell."
+            echo "- **$label** (\`$url\`): Healthy" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          check_portal "Store Owner Portal" "$WEB_URL"
+          check_portal "System Admin Console" "$ADMIN_URL"
+
+      - name: Check latest GitHub Release Android APK feed
+        run: |
+          HTTP_CODE=$(curl --silent --location \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -o /tmp/latest-release.json \
+            -w "%{http_code}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest")
+
+          if [ "$HTTP_CODE" = "404" ]; then
+            echo "No published GitHub Release found yet; skipping APK asset check."
+            echo "- **GitHub Release APK**: No published release yet (skipped)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Failed to query latest GitHub Release (HTTP $HTTP_CODE)"
+            cat /tmp/latest-release.json
+            exit 1
+          fi
+
+          TAG=$(jq -r '.tag_name // empty' /tmp/latest-release.json)
+          APK_URL=$(jq -r '[.assets[]? | select(.name | endswith(".apk"))][0].browser_download_url // empty' /tmp/latest-release.json)
+
+          if [ -z "$TAG" ]; then
+            echo "::error::Latest GitHub Release has no tag_name"
+            exit 1
+          fi
+
+          if [ -n "$APK_URL" ]; then
+            curl --silent --show-error --fail --location --head --max-time 20 "$APK_URL" > /dev/null
+            echo "Verified latest release $TAG APK download URL: $APK_URL"
+            echo "- **GitHub Release APK** (\`$TAG\`): Download URL reachable" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$APP_DOWNLOAD_URL" ]; then
+            VERSION="${TAG#v}"
+            RESOLVED_URL="${APP_DOWNLOAD_URL//\{tag\}/$TAG}"
+            RESOLVED_URL="${RESOLVED_URL//\{version\}/$VERSION}"
+            curl --silent --show-error --fail --location --head --max-time 20 "$RESOLVED_URL" > /dev/null
+            echo "Verified custom APP_DOWNLOAD_URL for $TAG: $RESOLVED_URL"
+            echo "- **Mobile Download URL** (\`$TAG\`): Custom URL reachable" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Latest GitHub Release ($TAG) has no .apk asset attached and APP_DOWNLOAD_URL is not set"
+            exit 1
+          fi
+
+  report-health:
+    name: Issue Alert & Recovery
+    runs-on: ubuntu-latest
+    needs: [codebase-health, live-services-health]
+    if: always()
+    steps:
+      - name: Open/update failure issue or close on recovery
+        uses: actions/github-script@v7
+        env:
+          CODEBASE_RESULT: ${{ needs.codebase-health.result }}
+          LIVE_RESULT: ${{ needs.live-services-health.result }}
+        with:
+          script: |
+            const codebaseResult = process.env.CODEBASE_RESULT;
+            const liveResult = process.env.LIVE_RESULT;
+
+            if (codebaseResult === "cancelled" || liveResult === "cancelled") {
+              core.info("Workflow was cancelled; skipping issue creation/closure.");
+              return;
+            }
+
+            const isHealthy =
+              codebaseResult === "success" &&
+              (liveResult === "success" || liveResult === "skipped");
+
+            const { owner, repo } = context.repo;
+            const labelName = "weekly-health-check";
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const dateStr = new Date().toISOString().slice(0, 10);
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              labels: labelName,
+              per_page: 50,
+            });
+            const healthIssues = openIssues.filter((issue) => !issue.pull_request);
+
+            if (isHealthy) {
+              if (healthIssues.length === 0) {
+                core.info("All health checks passed; no open weekly-health-check issues.");
+                return;
+              }
+              for (const issue of healthIssues) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: [
+                    `✅ **Weekly health check recovered** on ${dateStr}.`,
+                    "",
+                    `- **Workflow run:** [#${context.runNumber}](${runUrl})`,
+                    `- **Codebase, Build, Tests & Runtime:** \`${codebaseResult}\``,
+                    `- **Live Deployed Services:** \`${liveResult}\``,
+                    "",
+                    "Closing this issue automatically.",
+                  ].join("\n"),
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  state: "closed",
+                  state_reason: "completed",
+                });
+                core.info(`Closed recovered health-check issue #${issue.number}.`);
+              }
+              return;
+            }
+
+            // Ensure the label exists before opening an issue.
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: labelName });
+            } catch (err) {
+              if (err.status === 404) {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: labelName,
+                  color: "d93f0b",
+                  description: "Automated weekly health check failure alerts",
+                });
+              } else {
+                throw err;
+              }
+            }
+
+            const statusBadge = (res) =>
+              res === "success" ? "✅ `success`" : res === "skipped" ? "⏭️ `skipped`" : `❌ \`${res}\``;
+
+            const reportLines = [
+              `🚨 **NearCommerce Weekly Health Check failed** on \`${dateStr}\` (trigger: \`${context.eventName}\`).`,
+              "",
+              "| Check Suite | Result |",
+              "| --- | --- |",
+              `| Codebase, Build, Tests & Runtime | ${statusBadge(codebaseResult)} |`,
+              `| Live Deployed Services | ${statusBadge(liveResult)} |`,
+              "",
+              `- **Inspect logs & summary:** [Workflow Run #${context.runNumber}](${runUrl})`,
+              `- **Commit:** \`${context.sha.slice(0, 7)}\` on \`${context.ref}\``,
+              "",
+              "_This issue will automatically update on future failures and close itself once a health-check run passes._",
+            ].join("\n");
+
+            if (healthIssues.length > 0) {
+              const existing = healthIssues[0];
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existing.number,
+                body: reportLines,
+              });
+              core.info(`Updated existing open health-check issue #${existing.number}.`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: `Weekly Health Check Failed (${dateStr})`,
+                labels: [labelName],
+                body: reportLines,
+              });
+              core.info(`Created new health-check issue #${created.data.number}.`);
+            }

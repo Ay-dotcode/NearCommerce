@@ -20,6 +20,7 @@ Prices and free-tier limits change, so check each provider's pricing page before
 | Android app                                                      | GitHub Releases (APK file)     | Free                            | `release-android.yml` when you push a `v*` tag           |
 | Android app, future                                              | Google Play                    | **US$25 once**, see section 3   | same build, `production` profile                         |
 | Mobile app code changes                                          | Expo EAS Update (over the air) | Free plan                       | `ci-cd.yml` on every push to `main`                      |
+| Weekly codebase & live-service health check                      | GitHub Actions & GitHub Issues | Free                            | `weekly-health-check.yml` every Monday (06:00 UTC)       |
 | iPhone app                                                       | Apple App Store / TestFlight   | **US$99 a year**, see section 3 | not set up                                               |
 
 ### Free-plan limits you will notice
