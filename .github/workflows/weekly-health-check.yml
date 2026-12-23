@@ -217,8 +217,6 @@ jobs:
       (github.event_name != 'workflow_dispatch' && (vars.DEPLOY_ENABLED == 'true' || vars.API_URL != ''))
     env:
       RAW_API_URL: ${{ vars.API_URL || 'https://nearcommerce-api.onrender.com' }}
-      RAW_WEB_URL: ${{ vars.WEB_URL }}
-      RAW_ADMIN_URL: ${{ vars.ADMIN_URL }}
       WEB_PROJECT: ${{ vars.CLOUDFLARE_PROJECT_WEB || 'nearcommerce-owner' }}
       ADMIN_PROJECT: ${{ vars.CLOUDFLARE_PROJECT_ADMIN || 'nearcommerce-admin' }}
       APP_DOWNLOAD_URL: ${{ vars.APP_DOWNLOAD_URL }}
@@ -275,8 +273,8 @@ jobs:
 
       - name: Check live Store Owner Portal and Admin Console
         run: |
-          WEB_URL="${RAW_WEB_URL:-https://${WEB_PROJECT}.pages.dev}"
-          ADMIN_URL="${RAW_ADMIN_URL:-https://${ADMIN_PROJECT}.pages.dev}"
+          WEB_URL="https://${WEB_PROJECT}.pages.dev"
+          ADMIN_URL="https://${ADMIN_PROJECT}.pages.dev"
 
           check_portal() {
             local label="$1"
