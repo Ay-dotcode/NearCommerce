@@ -113,7 +113,7 @@ export const ProductListQuerySchema = z.object({
   categoryId: z
     .union([z.literal(UNCATEGORIZED_FILTER), z.string().uuid()])
     .optional(),
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 

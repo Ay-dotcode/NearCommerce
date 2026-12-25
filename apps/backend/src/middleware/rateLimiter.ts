@@ -2,6 +2,7 @@ import {
   GOOGLE_AUTH_RATE_LIMIT_MAX,
   IMAGE_SEARCH_RATE_LIMIT_MAX,
   JOIN_LIST_RATE_LIMIT_MAX,
+  LOGIN_RATE_LIMIT_MAX,
   RATE_LIMIT_MAX_REQUESTS,
   RATE_LIMIT_WINDOW_MINUTES,
   RATE_LIMIT_WINDOW_MS,
@@ -97,6 +98,17 @@ export const imageSearchLimiter = rateLimit({
   legacyHeaders: false,
   skip: () => process.env.NODE_ENV === "test",
   message: { error: "Too many photo searches, please try again later." },
+});
+
+// The per-account lockout is keyed by email + IP, so on its own it does not stop one client
+// trying a few passwords against many accounts (credential stuffing). This caps that per IP.
+export const loginLimiter = rateLimit({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: LOGIN_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "test",
+  message: { error: "Too many sign-in attempts, please try again later." },
 });
 
 // Google sign-ins are verified cryptographically, so guessing is pointless; the cap just stops

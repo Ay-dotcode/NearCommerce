@@ -26,6 +26,7 @@ import {
 import { requireAuth } from "@/middleware/auth.middleware";
 import { requireLiveRole } from "@/middleware/liveRole";
 import { requireRole } from "@/middleware/rbac";
+import { asyncHandler as wrap } from "@/utils/asyncHandler";
 import { Router } from "express";
 
 const router = Router();
@@ -36,20 +37,20 @@ router.use(
   requireRole("SYSTEM_ADMIN"),
   requireLiveRole("SYSTEM_ADMIN"),
 );
-router.get("/metrics", getGlobalMetrics);
-router.get("/users", listUsers);
-router.get("/users/:userId", getUserDetails);
-router.get("/audit-logs", listAuditLogs);
-router.get("/reviews", listReviews);
-router.delete("/reviews/:reviewId", deleteReview);
-router.get("/stores", listStores);
-router.patch("/users/:userId/suspend", toggleUserSuspension);
-router.patch("/stores/:storeId/suspension", toggleStoreSuspension);
-router.patch("/stores/:storeId/suspend", toggleStoreSuspension);
-router.patch("/users/:userId/promote", promoteToAdmin);
-router.patch("/users/:userId/demote", demoteAdmin);
-router.delete("/users/:userId", deleteUser);
-router.delete("/stores/:storeId", deleteStore);
+router.get("/metrics", wrap(getGlobalMetrics));
+router.get("/users", wrap(listUsers));
+router.get("/users/:userId", wrap(getUserDetails));
+router.get("/audit-logs", wrap(listAuditLogs));
+router.get("/reviews", wrap(listReviews));
+router.delete("/reviews/:reviewId", wrap(deleteReview));
+router.get("/stores", wrap(listStores));
+router.patch("/users/:userId/suspend", wrap(toggleUserSuspension));
+router.patch("/stores/:storeId/suspension", wrap(toggleStoreSuspension));
+router.patch("/stores/:storeId/suspend", wrap(toggleStoreSuspension));
+router.patch("/users/:userId/promote", wrap(promoteToAdmin));
+router.patch("/users/:userId/demote", wrap(demoteAdmin));
+router.delete("/users/:userId", wrap(deleteUser));
+router.delete("/stores/:storeId", wrap(deleteStore));
 
 // Category & subcategory administration (SRS 4.3 / Implementation 4.3).
 router.get("/categories", adminListCategories);

@@ -25,6 +25,7 @@ type RetryableConfig = AxiosRequestConfig & {
 const AUTH_PATHS = [
   "/auth/login",
   "/auth/register",
+  "/auth/google",
   "/auth/refresh",
   "/auth/logout",
   "/auth/forgot-password",

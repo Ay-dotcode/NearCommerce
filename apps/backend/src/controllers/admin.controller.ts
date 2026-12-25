@@ -82,6 +82,9 @@ async function blocksRootAdmin(
   return !(await isRootAdmin(client, actorId));
 }
 
+// Keeps OFFSET inside Postgres' bigint range and away from pointless full scans.
+const MAX_PAGE = 100_000;
+
 type PaginationResult =
   | { page: number; limit: number }
   | { error: { path: PropertyKey[]; message: string }[] };
@@ -92,7 +95,7 @@ const parsePagination = (query: Request["query"]): PaginationResult => {
 
   const page = Number(parsed.data.page);
   const limit = Number(parsed.data.limit);
-  if (page < 1 || limit < 1 || limit > 100)
+  if (page < 1 || page > MAX_PAGE || limit < 1 || limit > 100)
     return {
       error: [
         {
@@ -348,6 +351,8 @@ export async function listReviews(req: Request, res: Response) {
 export async function deleteReview(req: Request, res: Response) {
   const parsed = parseBody(AdminDeleteSchema, req.body);
   if ("error" in parsed) return sendValidationError(res, parsed.error);
+  if (!isUuid(req.params.reviewId))
+    return res.status(404).json({ error: "Review not found." });
   const client = await db.connect();
   try {
     await client.query("BEGIN");
@@ -374,8 +379,9 @@ export async function deleteReview(req: Request, res: Response) {
     ]);
     await client.query("COMMIT");
     return res.json({ message: "Review deleted and audited successfully." });
-  } catch {
-    await client.query("ROLLBACK");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[ADMIN] deleteReview error:", error);
     return res.status(500).json({ error: "Internal Server Error" });
   } finally {
     client.release();
@@ -386,6 +392,12 @@ export async function toggleUserSuspension(req: Request, res: Response) {
   const parsed = parseBody(ToggleSuspensionSchema, req.body);
   if ("error" in parsed) return sendValidationError(res, parsed.error);
   const { is_suspended, reason } = parsed.data;
+  if (!isUuid(req.params.userId))
+    return res.status(404).json({ error: "User not found." });
+  if (req.params.userId === req.user!.id)
+    return res
+      .status(409)
+      .json({ error: "You cannot change your own suspension." });
   const client = await db.connect();
 
   try {
@@ -425,8 +437,9 @@ export async function toggleUserSuspension(req: Request, res: Response) {
 
     await invalidateSuspensionCache(req.params.userId, is_suspended);
     return res.json({ data: result.rows[0] });
-  } catch {
-    await client.query("ROLLBACK");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[ADMIN] toggleUserSuspension error:", error);
     return res.status(500).json({ error: "Internal Server Error" });
   } finally {
     client.release();
@@ -437,6 +450,8 @@ export async function toggleStoreSuspension(req: Request, res: Response) {
   const parsed = parseBody(ToggleSuspensionSchema, req.body);
   if ("error" in parsed) return sendValidationError(res, parsed.error);
   const { is_suspended, reason } = parsed.data;
+  if (!isUuid(req.params.storeId))
+    return res.status(404).json({ error: "Store not found." });
   const client = await db.connect();
 
   try {
@@ -465,8 +480,9 @@ export async function toggleStoreSuspension(req: Request, res: Response) {
     await client.query("COMMIT");
     await invalidateSuspensionCache(store.owner_id);
     return res.json({ data: store });
-  } catch {
-    await client.query("ROLLBACK");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[ADMIN] toggleStoreSuspension error:", error);
     return res.status(500).json({ error: "Internal Server Error" });
   } finally {
     client.release();

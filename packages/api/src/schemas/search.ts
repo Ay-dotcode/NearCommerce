@@ -13,7 +13,7 @@ const nearbyOnly = z.preprocess(
 );
 
 export const SearchQuerySchema = z.object({
-  q: z.string().optional(), // The search term (e.g., "fresh milk")
+  q: z.string().max(200, "Search text is too long").optional(), // The search term (e.g., "fresh milk")
   lat: z.coerce
     .number()
     .min(-90)

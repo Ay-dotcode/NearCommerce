@@ -35,6 +35,12 @@ export async function verifyProductStock(req: Request, res: Response) {
 
   if (!storeId || Array.isArray(storeId))
     return res.status(400).json({ error: "Missing X-Store-ID header" });
+  if (!isUuid(storeId))
+    return res.status(400).json({ error: "Invalid store id" });
+  if (!isUuid(productId))
+    return res
+      .status(404)
+      .json({ error: "Product not found or does not belong to this store" });
 
   try {
     const result = await db.query(

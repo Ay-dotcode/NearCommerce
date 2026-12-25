@@ -10,6 +10,7 @@ import { googleLogin } from "@/features/auth/api/google.controller";
 import {
   forgotPasswordLimiter,
   googleAuthLimiter,
+  loginLimiter,
   refreshLimiter,
   registerLimiter,
 } from "@/middleware/rateLimiter";
@@ -18,7 +19,7 @@ import { Router } from "express";
 const authRouter = Router();
 
 authRouter.post("/register", registerLimiter, registerUser);
-authRouter.post("/login", loginUser);
+authRouter.post("/login", loginLimiter, loginUser);
 authRouter.post("/google", googleAuthLimiter, googleLogin);
 authRouter.post("/refresh", refreshLimiter, refreshSession);
 authRouter.post("/logout", logoutUser);

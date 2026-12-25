@@ -1,3 +1,4 @@
+import { allowedOrigins } from "@/config/cors";
 import { ENV_PATH } from "@/constants";
 import { registerListSocketHandlers } from "@/features/lists/socket/list.socket";
 import { createAdapter } from "@socket.io/redis-adapter";
@@ -16,10 +17,10 @@ let io: Server | undefined;
 // Creates the Socket.io server with authentication and list handlers, without any
 // Redis dependency. Used directly by tests; production goes through initSocketServer.
 export const createSocketServer = (httpServer: HttpServer): Server => {
+  // Same browser origins as the REST API (any origin when CORS_ORIGINS is not set).
+  const origins = allowedOrigins();
   io = new Server(httpServer, {
-    cors: {
-      origin: "*",
-    },
+    cors: { origin: origins.length ? origins : "*" },
   });
   registerListSocketHandlers(io);
   return io;

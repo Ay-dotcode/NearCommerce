@@ -40,7 +40,7 @@ export const UpdateReviewSchema = z
   });
 
 const pagination = {
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(REVIEWS_PAGE_SIZE_MAX).default(20),
 };
 
