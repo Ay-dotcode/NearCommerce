@@ -17,6 +17,10 @@ concurrency:
   group: ci-cd-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Least privilege for the automatic GITHUB_TOKEN; no job here writes to the repository.
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: 22
 
@@ -149,9 +153,13 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
       # Phones that already have the app download this JavaScript update the next time they open
       # it. Changes to native code need a new build (see release-android.yml) instead.
+      # The commit message is passed through an environment variable, never pasted into the
+      # script: a message containing quotes or $(...) would otherwise run as shell code with
+      # EXPO_TOKEN in reach.
       - name: Publish the over-the-air update
         working-directory: apps/mobile
-        run: eas update --branch production --message "${{ github.event.head_commit.message }}" --non-interactive
+        run: eas update --branch production --message "$COMMIT_MESSAGE" --non-interactive
         env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           EXPO_PUBLIC_API_URL: ${{ vars.API_URL }}
           EXPO_PUBLIC_APP_DOWNLOAD_URL: ${{ vars.APP_DOWNLOAD_URL }}

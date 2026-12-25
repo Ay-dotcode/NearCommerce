@@ -46,11 +46,15 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
       - name: Build in the Expo cloud
         working-directory: apps/mobile
-        run: eas build --platform android --profile "${{ inputs.profile || 'preview' }}" --non-interactive --json > build.json
+        env:
+          BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
+        run: eas build --platform android --profile "$BUILD_PROFILE" --non-interactive --json > build.json
       - name: Download the build
+        env:
+          BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
         run: |
           URL=$(jq -r '.[0].artifacts.buildUrl' apps/mobile/build.json)
-          EXT=$([ "${{ inputs.profile || 'preview' }}" = production ] && echo aab || echo apk)
+          EXT=$([ "$BUILD_PROFILE" = production ] && echo aab || echo apk)
           curl --fail --location "$URL" --output "NearCommerce-${GITHUB_REF_NAME//\//-}.$EXT"
       - name: Attach it to a GitHub Release
         uses: softprops/action-gh-release@v2

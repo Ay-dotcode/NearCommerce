@@ -19,7 +19,7 @@ expo-export/
 .env
 .env.local
 .env.*.local
-e
+
 # Operating System Files
 .DS_Store
 Thumbs.db
