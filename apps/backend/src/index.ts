@@ -35,7 +35,12 @@ const httpServer = http.createServer(app);
     console.log(`🚀 Near Commerce Backend running on http://localhost:${PORT}`);
     console.log(`🔌 Socket.io listening on ws://localhost:${PORT}`);
   });
-})();
+})().catch((err) => {
+  // Without this a failed Redis/socket start-up left a process that never listened but never
+  // exited either, so the platform could not restart it.
+  console.error("Startup failed:", err);
+  process.exit(1);
+});
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 let shuttingDown = false;
