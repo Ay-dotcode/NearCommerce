@@ -2,6 +2,7 @@ import ForgotPasswordScreen from "@/app/(auth)/forgot-password";
 import ResetPasswordScreen from "@/app/(auth)/reset-password";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
 
@@ -26,11 +27,17 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
   getItem: jest.fn(() => Promise.resolve(null)),
   removeItem: jest.fn(() => Promise.resolve()),
 }));
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(() => Promise.resolve(null)),
+  setItemAsync: jest.fn(() => Promise.resolve()),
+  deleteItemAsync: jest.fn(() => Promise.resolve()),
+}));
 
 const api = require("@nearcommerce/api");
 const post = api.apiClient.post as jest.Mock;
 const configure = api.configureTokenRefresh as jest.Mock;
 const storage = AsyncStorage as unknown as Record<string, jest.Mock>;
+const secure = SecureStore as unknown as Record<string, jest.Mock>;
 const { router } = require("expo-router");
 const { useLocalSearchParams } = require("expo-router");
 
@@ -38,6 +45,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   api.apiClient.defaults.headers.common = {};
   storage.getItem.mockResolvedValue(null);
+  secure.getItemAsync.mockResolvedValue(null);
   useLocalSearchParams.mockReturnValue({});
 });
 
@@ -69,9 +77,37 @@ describe("AuthProvider token refresh", () => {
 
   it("reads the stored refresh token on demand", async () => {
     await mount();
-    storage.getItem.mockResolvedValueOnce("stored-refresh");
+    secure.getItemAsync.mockResolvedValueOnce("stored-refresh");
     await expect(handlers().getRefreshToken()).resolves.toBe("stored-refresh");
-    expect(storage.getItem).toHaveBeenCalledWith("@nearcommerce_refresh_token");
+    expect(secure.getItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_refresh_token",
+    );
+  });
+
+  it("migrates legacy AsyncStorage tokens into SecureStore on startup", async () => {
+    storage.getItem.mockImplementation((key: string) =>
+      Promise.resolve(
+        key === "@nearcommerce_token"
+          ? "legacy-access"
+          : key === "@nearcommerce_refresh_token"
+            ? "legacy-refresh"
+            : null,
+      ),
+    );
+    const { getByTestId } = await mount();
+    expect(getByTestId("token").props.children).toBe("legacy-access");
+    expect(secure.setItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_token",
+      "legacy-access",
+    );
+    expect(secure.setItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_refresh_token",
+      "legacy-refresh",
+    );
+    expect(storage.removeItem).toHaveBeenCalledWith("@nearcommerce_token");
+    expect(storage.removeItem).toHaveBeenCalledWith(
+      "@nearcommerce_refresh_token",
+    );
   });
 
   it("saves rotated tokens and updates the token the app (and sockets) use", async () => {
@@ -79,9 +115,12 @@ describe("AuthProvider token refresh", () => {
     await act(async () => {
       await handlers().onTokens({ accessToken: "a2", refreshToken: "r2" });
     });
-    expect(storage.setItem).toHaveBeenCalledWith("@nearcommerce_token", "a2");
-    expect(storage.setItem).toHaveBeenCalledWith(
-      "@nearcommerce_refresh_token",
+    expect(secure.setItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_token",
+      "a2",
+    );
+    expect(secure.setItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_refresh_token",
       "r2",
     );
     expect(api.apiClient.defaults.headers.common.Authorization).toBe(
@@ -98,9 +137,9 @@ describe("AuthProvider token refresh", () => {
     await act(async () => {
       await handlers().onAuthFailure();
     });
-    expect(storage.removeItem).toHaveBeenCalledWith("@nearcommerce_token");
-    expect(storage.removeItem).toHaveBeenCalledWith(
-      "@nearcommerce_refresh_token",
+    expect(secure.deleteItemAsync).toHaveBeenCalledWith("nearcommerce_token");
+    expect(secure.deleteItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_refresh_token",
     );
     expect(getByTestId("token").props.children).toBe("none");
     expect(post).not.toHaveBeenCalled();
@@ -109,7 +148,7 @@ describe("AuthProvider token refresh", () => {
   it("logout revokes the refresh token on the server and clears local state", async () => {
     const { getByTestId } = await mount();
     await act(async () => auth.login("a1", "r1"));
-    storage.getItem.mockResolvedValue("r1");
+    secure.getItemAsync.mockResolvedValue("r1");
     post.mockResolvedValue({});
 
     await act(async () => auth.logout());
@@ -121,7 +160,7 @@ describe("AuthProvider token refresh", () => {
   it("logout still signs out when the server is unreachable", async () => {
     const { getByTestId } = await mount();
     await act(async () => auth.login("a1", "r1"));
-    storage.getItem.mockResolvedValue("r1");
+    secure.getItemAsync.mockResolvedValue("r1");
     post.mockRejectedValue(new Error("offline"));
     await act(async () => auth.logout());
     expect(getByTestId("token").props.children).toBe("none");

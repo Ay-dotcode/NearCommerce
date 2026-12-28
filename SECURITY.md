@@ -10,7 +10,8 @@ you expect.
 ## What the project already does
 
 - Passwords are hashed with bcrypt; access tokens are short lived (15 minutes) and refresh
-  tokens are stored only as SHA-256 hashes.
+  tokens are stored only as SHA-256 hashes. Mobile login tokens are stored in encrypted
+  device storage (`expo-secure-store`).
 - Login attempts are rate limited per IP and per account, with growing delays after failures.
 - The API sends security headers (Helmet), answers errors as JSON without stack traces, and can
   restrict browser access to the portals with `CORS_ORIGINS`.
@@ -18,9 +19,7 @@ you expect.
 
 ## Known open items
 
-- `zod` 3.x still appears in `pnpm audit` only as Expo's own internal dependency (via
-  `expo-file-system`). The project's own schemas use zod 4. This clears when Expo upgrades.
-- `react-router` 6.x (admin and web) has a moderate advisory fixed only in 7.x, which is a
-  major migration tracked separately.
 - Production deployments should set `CORS_ORIGINS` (see `.env.example`); when it is empty the
   API accepts requests from any origin.
+- Production deployments should also set `PUBLIC_API_URL` so uploaded image links do not rely
+  on the request's `Host` header.

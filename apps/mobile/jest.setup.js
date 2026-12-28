@@ -4,6 +4,22 @@ jest.mock("@react-native-async-storage/async-storage", () =>
   require("@react-native-async-storage/async-storage/jest/async-storage-mock"),
 );
 
+// Native SecureStore does not exist in Jest; provide a simple in-memory mock.
+jest.mock("expo-secure-store", () => {
+  const store = new Map();
+  return {
+    getItemAsync: jest.fn((key) => Promise.resolve(store.get(key) ?? null)),
+    setItemAsync: jest.fn((key, value) => {
+      store.set(key, value);
+      return Promise.resolve();
+    }),
+    deleteItemAsync: jest.fn((key) => {
+      store.delete(key);
+      return Promise.resolve();
+    }),
+  };
+});
+
 // Insets are provided by a native view; use the official mock so sheets and drawers can render.
 jest.mock(
   "react-native-safe-area-context",

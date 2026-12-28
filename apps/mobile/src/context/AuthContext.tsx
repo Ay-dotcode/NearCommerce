@@ -1,15 +1,38 @@
 import { signOutOfGoogle } from "@/helpers/googleSignIn";
 import { apiClient, configureTokenRefresh } from "@nearcommerce/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-const TOKEN_KEY = "@nearcommerce_token";
-const REFRESH_TOKEN_KEY = "@nearcommerce_refresh_token";
+// SecureStore keys only allow alphanumeric characters, ".", "-" and "_" (no "@").
+const SECURE_TOKEN_KEY = "nearcommerce_token";
+const SECURE_REFRESH_TOKEN_KEY = "nearcommerce_refresh_token";
+
+// Legacy AsyncStorage keys used before tokens moved to encrypted storage.
+const LEGACY_TOKEN_KEY = "@nearcommerce_token";
+const LEGACY_REFRESH_TOKEN_KEY = "@nearcommerce_refresh_token";
+
+// Reads a token from SecureStore, transparently migrating any legacy plaintext copy from
+// AsyncStorage so signed-in users stay logged in after updating the app.
+async function readToken(
+  secureKey: string,
+  legacyKey: string,
+): Promise<string | null> {
+  const stored = await SecureStore.getItemAsync(secureKey);
+  if (stored) return stored;
+
+  const legacy = await AsyncStorage.getItem(legacyKey);
+  if (!legacy) return null;
+
+  await SecureStore.setItemAsync(secureKey, legacy);
+  await AsyncStorage.removeItem(legacyKey);
+  return legacy;
+}
 
 interface AuthContextType {
   // The stored JWT access token, or null if not authenticated.
   token: string | null;
-  // True while the initial token is being read from AsyncStorage.
+  // True while the initial token is being read from secure storage.
   isLoading: boolean;
   // Persist a new token and attach it to the shared Axios instance.
   login: (token: string, refreshToken?: string) => Promise<void>;
@@ -23,11 +46,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Restore persisted token on first mount
+  // Restore persisted token on first mount (and migrate any legacy AsyncStorage tokens).
   useEffect(() => {
     let isMounted = true;
-    AsyncStorage.getItem(TOKEN_KEY)
-      .then((stored) => {
+    Promise.all([
+      readToken(SECURE_TOKEN_KEY, LEGACY_TOKEN_KEY),
+      readToken(SECURE_REFRESH_TOKEN_KEY, LEGACY_REFRESH_TOKEN_KEY),
+    ])
+      .then(([stored]) => {
         if (isMounted && stored) {
           setToken(stored);
           apiClient.defaults.headers.common["Authorization"] =
@@ -49,8 +75,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearLocal = async () => {
     await Promise.all([
-      AsyncStorage.removeItem(TOKEN_KEY),
-      AsyncStorage.removeItem(REFRESH_TOKEN_KEY),
+      SecureStore.deleteItemAsync(SECURE_TOKEN_KEY),
+      SecureStore.deleteItemAsync(SECURE_REFRESH_TOKEN_KEY),
+      AsyncStorage.removeItem(LEGACY_TOKEN_KEY),
+      AsyncStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY),
     ]);
     delete apiClient.defaults.headers.common["Authorization"];
     setToken(null);
@@ -60,11 +88,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // user is signed out, and the app shell sends them to the login screen.
   useEffect(() => {
     configureTokenRefresh({
-      getRefreshToken: () => AsyncStorage.getItem(REFRESH_TOKEN_KEY),
+      getRefreshToken: () =>
+        readToken(SECURE_REFRESH_TOKEN_KEY, LEGACY_REFRESH_TOKEN_KEY),
       onTokens: async ({ accessToken, refreshToken }) => {
         await Promise.all([
-          AsyncStorage.setItem(TOKEN_KEY, accessToken),
-          AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken),
+          SecureStore.setItemAsync(SECURE_TOKEN_KEY, accessToken),
+          SecureStore.setItemAsync(SECURE_REFRESH_TOKEN_KEY, refreshToken),
         ]);
         applyAccessToken(accessToken);
       },
@@ -75,14 +104,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async (newToken: string, refreshToken?: string) => {
-    await AsyncStorage.setItem(TOKEN_KEY, newToken);
+    await SecureStore.setItemAsync(SECURE_TOKEN_KEY, newToken);
     if (refreshToken)
-      await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+      await SecureStore.setItemAsync(SECURE_REFRESH_TOKEN_KEY, refreshToken);
     applyAccessToken(newToken);
   };
 
   const logout = async () => {
-    const refreshToken = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+    const refreshToken = await readToken(
+      SECURE_REFRESH_TOKEN_KEY,
+      LEGACY_REFRESH_TOKEN_KEY,
+    );
     await clearLocal();
     await signOutOfGoogle();
     if (refreshToken)
