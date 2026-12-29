@@ -2,7 +2,7 @@ import LoginScreen from "@/app/(auth)/login";
 import RegisterScreen from "@/app/(auth)/register";
 import { AuthProvider } from "@/src/context/AuthContext";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { useColorScheme } from "react-native";
@@ -97,8 +97,8 @@ describe("Sign in with Google (mobile)", () => {
       id_token: "google-id-token",
       role: "CUSTOMER",
     });
-    expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-      "@nearcommerce_token",
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      "nearcommerce_token",
       "access",
     );
   });

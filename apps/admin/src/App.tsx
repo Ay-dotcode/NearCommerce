@@ -21,9 +21,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <BrowserRouter>
         <Suspense fallback={<AdminShellSkeleton />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

@@ -16,7 +16,8 @@ import type { Server } from "socket.io";
 import { io as connect, Socket } from "socket.io-client";
 import request from "supertest";
 
-const WAIT_MS = 2000;
+// Remote Postgres round-trips in integration tests can exceed 2s under load.
+const WAIT_MS = 8000;
 
 // Resolves with the next payload of `event`, or rejects after WAIT_MS.
 const next = <T = any>(socket: Socket, event: string): Promise<T> =>

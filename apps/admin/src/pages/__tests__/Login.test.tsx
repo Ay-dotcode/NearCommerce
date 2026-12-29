@@ -31,10 +31,7 @@ describe("Admin LoginPage & Routing", () => {
     const queryClient = makeQueryClient();
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter
-          initialEntries={["/login"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/login"]}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route

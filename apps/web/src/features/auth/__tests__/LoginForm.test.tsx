@@ -47,10 +47,7 @@ describe("LoginForm & Store Owner Routing (Task 4.1)", () => {
   ) => {
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter
-          initialEntries={[entry]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route path={AppRoutes.home} element={<LoginForm />} />
             <Route

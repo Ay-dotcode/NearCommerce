@@ -1,6 +1,6 @@
 import LoginScreen from "@/app/(auth)/login";
 import { AuthProvider } from "@/src/context/AuthContext";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 
 // Mock the shared API client so no real network calls are made
@@ -86,8 +86,8 @@ describe("LoginScreen", () => {
         email: "test@example.com",
         password: "securepassword",
       });
-      expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        "@nearcommerce_token",
+      expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+        "nearcommerce_token",
         "fake-jwt-token",
       );
     });
@@ -161,7 +161,7 @@ describe("LoginScreen", () => {
 
       expect(await findByTestId("form-error")).toHaveTextContent(message);
       expect(alert).not.toHaveBeenCalled();
-      expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
       alert.mockRestore();
     },
   );
@@ -198,8 +198,8 @@ describe("LoginScreen", () => {
     fireEvent.press(getByTestId("login-button"));
 
     await waitFor(() =>
-      expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        "@nearcommerce_refresh_token",
+      expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+        "nearcommerce_refresh_token",
         "refresh-1",
       ),
     );
