@@ -352,7 +352,7 @@ jobs:
     if: always()
     steps:
       - name: Open/update failure issue or close on recovery
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           CODEBASE_RESULT: ${{ needs.codebase-health.result }}
           LIVE_RESULT: ${{ needs.live-services-health.result }}
