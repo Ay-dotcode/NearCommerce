@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/98a3f6f7-65b0-4895-b472-5fa5368f8828
 
 | App | Live URL | Platform / Host | Audience |
 | --- | --- | --- | --- |
-| **Store Owner Portal** | [nearcommerce-owner.pages.dev](https://nearcommerce-owner.pages.dev) | Cloudflare Pages | Store owners managing stores, inventory & YOLO AI crops |
+| **Store Owner Portal** | _Temporarily unavailable — currently resolving a hosting issue_ <!-- [nearcommerce-owner.pages.dev](https://nearcommerce-owner.pages.dev) --> | Cloudflare Pages | Store owners managing stores, inventory & YOLO AI crops |
 | **System Admin Portal** | [nearcommerce-admin.pages.dev](https://nearcommerce-admin.pages.dev) | Cloudflare Pages | Platform moderators managing users, stores, categories & audit logs |
 | **Backend REST & WebSocket API** | [nearcommerce-api.onrender.com](https://nearcommerce-api.onrender.com) | Render (Web Service) | API consumed by mobile and web frontends |
 | **Shopper Mobile App (Android APK)** | [Latest GitHub Release](https://github.com/Ay-dotcode/NearCommerce/releases) | GitHub Releases / EAS Update | Shoppers discovering nearby stores, lists & camera search |
